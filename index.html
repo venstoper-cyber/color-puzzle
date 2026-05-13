@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Color Flick Puzzle</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+            background-color: #1a1a1a;
+            color: white;
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+            overflow: hidden;
+        }
+        .hex-grid {
+            display: grid;
+            place-items: center;
+            position: relative;
+            width: 320px;
+            height: 320px;
+        }
+        .color-block {
+            width: 70px;
+            height: 70px;
+            border-radius: 12px;
+            cursor: pointer;
+            transition: transform 0.1s, filter 0.1s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: absolute;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+            z-index: 20;
+        }
+        .color-block:active {
+            transform: scale(0.9);
+            filter: brightness(1.2);
+        }
+        .center-target {
+            width: 90px;
+            height: 90px;
+            border-radius: 50%;
+            position: absolute;
+            border: 4px solid #fff;
+            box-shadow: 0 0 20px rgba(255,255,255,0.2);
+            z-index: 30;
+        }
+
+        /* Guide Arrow styling - Minimal and static */
+        .guide-arrow {
+            position: absolute;
+            width: 30px;
+            height: 30px;
+            pointer-events: none;
+            z-index: 10;
+            opacity: 0.3; /* Subtle uniform opacity */
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #ffffff;
+        }
+        
+        .guide-arrow svg {
+            width: 100%;
+            height: 100%;
+        }
+
+        .progress-bar {
+            height: 8px;
+            background: #333;
+            border-radius: 4px;
+            overflow: hidden;
+            width: 100%;
+        }
+        .progress-fill {
+            height: 100%;
+            background: #4ade80;
+            width: 100%;
+        }
+        .combo-text {
+            position: absolute;
+            font-weight: bold;
+            color: #fbbf24;
+            pointer-events: none;
+            animation: float-up 0.5s ease-out forwards;
+            z-index: 40;
+        }
+        @keyframes float-up {
+            from { transform: translateY(0); opacity: 1; }
+            to { transform: translateY(-60px); opacity: 0; }
+        }
+
+        /* Positions for 8 directions */
+        .pos-n  { top: 0; left: 125px; }
+        .pos-s  { bottom: 0; left: 125px; }
+        .pos-e  { top: 125px; right: 0; }
+        .pos-w  { top: 125px; left: 0; }
+        .pos-ne { top: 40px; right: 40px; }
+        .pos-nw { top: 40px; left: 40px; }
+        .pos-se { bottom: 40px; right: 40px; }
+        .pos-sw { bottom: 40px; left: 40px; }
+
+        /* Arrow Rotations & placement */
+        .arrow-n  { transform: rotate(-90deg); top: 70px; left: 145px; }
+        .arrow-s  { transform: rotate(90deg); bottom: 70px; left: 145px; }
+        .arrow-e  { transform: rotate(0deg); top: 145px; right: 75px; }
+        .arrow-w  { transform: rotate(180deg); top: 145px; left: 75px; }
+        .arrow-ne { transform: rotate(-45deg); top: 95px; right: 95px; }
+        .arrow-nw { transform: rotate(-135deg); top: 95px; left: 95px; }
+        .arrow-se { transform: rotate(45deg); bottom: 95px; right: 95px; }
+        .arrow-sw { transform: rotate(135deg); bottom: 95px; left: 95px; }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-center min-h-screen p-4">
+
+    <!-- Start Screen -->
+    <div id="start-screen" class="text-center z-50">
+        <h1 class="text-4xl font-bold mb-8 text-transparent bg-clip-text bg-gradient-to-r from-blue-400 to-purple-500">COLOR FLICK</h1>
+        <p class="mb-8 text-gray-400">真ん中の色と同じブロックへフリック！</p>
+        <div class="flex flex-col gap-4 w-64 mx-auto">
+            <button onclick="startGame('easy')" class="bg-green-600 hover:bg-green-500 py-3 rounded-lg font-bold transition shadow-lg">簡単 (2色)</button>
+            <button onclick="startGame('normal')" class="bg-blue-600 hover:bg-blue-500 py-3 rounded-lg font-bold transition shadow-lg">普通 (4色)</button>
+            <button onclick="startGame('hard')" class="bg-red-600 hover:bg-red-500 py-3 rounded-lg font-bold transition shadow-lg">難しい (8色)</button>
+        </div>
+    </div>
+
+    <!-- Game UI -->
+    <div id="game-ui" class="hidden w-full max-w-md flex flex-col items-center">
+        <div class="flex justify-between w-full mb-4 px-4 text-xl font-mono">
+            <div>SCORE: <span id="score">0</span></div>
+            <div>COMBO: <span id="combo">0</span></div>
+        </div>
+        
+        <div class="progress-bar mb-12">
+            <div id="timer-bar" class="progress-fill"></div>
+        </div>
+
+        <div id="game-container" class="hex-grid">
+            <div id="target-color" class="center-target"></div>
+            <!-- Blocks and Arrows will be injected here -->
+        </div>
+
+        <p class="mt-12 text-gray-500 text-sm">ターゲットを正しい方向へフリック</p>
+    </div>
+
+    <!-- Result Screen -->
+    <div id="result-screen" class="hidden text-center">
+        <h2 class="text-3xl font-bold mb-2">TIME UP!</h2>
+        <div class="text-6xl font-bold mb-6 text-yellow-400" id="final-score">0</div>
+        <div class="bg-white/10 p-4 rounded-xl mb-8">
+            <p class="text-gray-400">MAX COMBO: <span id="max-combo" class="text-white font-bold">0</span></p>
+        </div>
+        <button onclick="resetToTitle()" class="bg-white text-black px-8 py-3 rounded-full font-bold hover:bg-gray-200 transition">タイトルへ戻る</button>
+    </div>
+
+    <script>
+        const COLORS = [
+            '#FF5252', '#448AFF', '#4CAF50', '#FFEB3B', 
+            '#E040FB', '#00BCD4', '#FF9800', '#795548'
+        ];
+        
+        const POSITIONS = {
+            easy: ['pos-w', 'pos-e'],
+            normal: ['pos-n', 'pos-s', 'pos-e', 'pos-w'],
+            hard: ['pos-n', 'pos-s', 'pos-e', 'pos-w', 'pos-ne', 'pos-nw', 'pos-se', 'pos-sw']
+        };
+
+        const ARROW_CLASSES = {
+            'pos-n': 'arrow-n', 'pos-s': 'arrow-s', 'pos-e': 'arrow-e', 'pos-w': 'arrow-w',
+            'pos-ne': 'arrow-ne', 'pos-nw': 'arrow-nw', 'pos-se': 'arrow-se', 'pos-sw': 'arrow-sw'
+        };
+
+        let state = {
+            mode: 'normal',
+            score: 0,
+            combo: 0,
+            maxCombo: 0,
+            timeLeft: 100,
+            gameActive: false,
+            targetColorIdx: 0,
+            currentColors: [],
+            touchStart: { x: 0, y: 0 }
+        };
+
+        const scoreEl = document.getElementById('score');
+        const comboEl = document.getElementById('combo');
+        const timerBar = document.getElementById('timer-bar');
+        const targetEl = document.getElementById('target-color');
+        const gameContainer = document.getElementById('game-container');
+
+        targetEl.addEventListener('touchstart', (e) => {
+            state.touchStart.x = e.touches[0].clientX;
+            state.touchStart.y = e.touches[0].clientY;
+        }, { passive: false });
+
+        targetEl.addEventListener('touchend', (e) => {
+            if (!state.gameActive) return;
+            const dx = e.changedTouches[0].clientX - state.touchStart.x;
+            const dy = e.changedTouches[0].clientY - state.touchStart.y;
+            handleFlick(dx, dy);
+        }, { passive: false });
+
+        function startGame(mode) {
+            state.mode = mode;
+            state.gameActive = true;
+            state.score = 0;
+            state.combo = 0;
+            state.maxCombo = 0;
+            state.timeLeft = 100;
+            
+            document.getElementById('start-screen').classList.add('hidden');
+            document.getElementById('result-screen').classList.add('hidden');
+            document.getElementById('game-ui').classList.remove('hidden');
+            
+            setupBoard();
+            nextRound();
+            updateUI();
+            
+            requestAnimationFrame(gameLoop);
+        }
+
+        function resetToTitle() {
+            state.gameActive = false;
+            document.getElementById('result-screen').classList.add('hidden');
+            document.getElementById('game-ui').classList.add('hidden');
+            document.getElementById('start-screen').classList.remove('hidden');
+        }
+
+        function setupBoard() {
+            const positions = POSITIONS[state.mode];
+            const oldElements = document.querySelectorAll('.color-block, .guide-arrow');
+            oldElements.forEach(el => el.remove());
+
+            positions.forEach((pos, idx) => {
+                const block = document.createElement('div');
+                block.className = `color-block ${pos}`;
+                block.id = `block-${idx}`;
+                
+                const trigger = (e) => {
+                    if (e.type === 'touchstart') e.preventDefault();
+                    handleInput(idx);
+                };
+                
+                block.addEventListener('mousedown', trigger);
+                block.addEventListener('touchstart', trigger, { passive: false });
+                gameContainer.appendChild(block);
+
+                const arrow = document.createElement('div');
+                arrow.className = `guide-arrow ${ARROW_CLASSES[pos]}`;
+                arrow.id = `arrow-${idx}`;
+                arrow.innerHTML = `
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="5" y1="12" x2="19" y2="12"></line>
+                        <polyline points="12 5 19 12 12 19"></polyline>
+                    </svg>
+                `;
+                gameContainer.appendChild(arrow);
+            });
+        }
+
+        function nextRound() {
+            const posCount = POSITIONS[state.mode].length;
+            const shuffled = [...COLORS].sort(() => 0.5 - Math.random());
+            state.currentColors = shuffled.slice(0, posCount);
+            
+            state.currentColors.forEach((color, idx) => {
+                const block = document.getElementById(`block-${idx}`);
+                if (block) block.style.backgroundColor = color;
+            });
+
+            state.targetColorIdx = Math.floor(Math.random() * posCount);
+            targetEl.style.backgroundColor = state.currentColors[state.targetColorIdx];
+        }
+
+        function handleInput(index) {
+            if (!state.gameActive) return;
+
+            if (index === state.targetColorIdx) {
+                state.score += 10 + (state.combo * 2);
+                state.combo++;
+                state.maxCombo = Math.max(state.maxCombo, state.combo);
+                state.timeLeft = Math.min(100, state.timeLeft + 8);
+                showComboEffect();
+                nextRound();
+            } else {
+                state.combo = 0;
+                state.timeLeft -= 12;
+                shakeCamera();
+            }
+            updateUI();
+        }
+
+        function handleFlick(dx, dy) {
+            const threshold = 30;
+            if (Math.abs(dx) < threshold && Math.abs(dy) < threshold) return;
+
+            let direction = "";
+            const angle = Math.atan2(dy, dx) * 180 / Math.PI;
+
+            if (state.mode === 'easy') {
+                direction = dx > 0 ? "pos-e" : "pos-w";
+            } else if (state.mode === 'normal') {
+                if (angle > -45 && angle <= 45) direction = "pos-e";
+                else if (angle > 45 && angle <= 135) direction = "pos-s";
+                else if (angle > -135 && angle <= -45) direction = "pos-n";
+                else direction = "pos-w";
+            } else {
+                if (angle > -22.5 && angle <= 22.5) direction = "pos-e";
+                else if (angle > 22.5 && angle <= 67.5) direction = "pos-se";
+                else if (angle > 67.5 && angle <= 112.5) direction = "pos-s";
+                else if (angle > 112.5 && angle <= 157.5) direction = "pos-sw";
+                else if (angle > -67.5 && angle <= -22.5) direction = "pos-ne";
+                else if (angle > -112.5 && angle <= -67.5) direction = "pos-n";
+                else if (angle > -157.5 && angle <= -112.5) direction = "pos-nw";
+                else direction = "pos-w";
+            }
+
+            const targetPosClass = POSITIONS[state.mode][state.targetColorIdx];
+            if (direction === targetPosClass) {
+                handleInput(state.targetColorIdx);
+            } else {
+                const flickedIdx = POSITIONS[state.mode].indexOf(direction);
+                if (flickedIdx !== -1) handleInput(flickedIdx);
+            }
+        }
+
+        function updateUI() {
+            scoreEl.innerText = state.score;
+            comboEl.innerText = state.combo;
+            timerBar.style.width = `${Math.max(0, state.timeLeft)}%`;
+            
+            if (state.timeLeft > 50) timerBar.style.backgroundColor = '#4ade80';
+            else if (state.timeLeft > 20) timerBar.style.backgroundColor = '#fbbf24';
+            else timerBar.style.backgroundColor = '#ef4444';
+        }
+
+        function showComboEffect() {
+            const effect = document.createElement('div');
+            effect.className = 'combo-text text-2xl';
+            effect.innerText = state.combo > 1 ? `+${state.combo} COMBO` : 'GOOD!';
+            effect.style.left = '50%';
+            effect.style.top = '40%';
+            effect.style.transform = 'translateX(-50%)';
+            gameContainer.appendChild(effect);
+            setTimeout(() => effect.remove(), 500);
+        }
+
+        function shakeCamera() {
+            gameContainer.style.transform = 'translateX(10px)';
+            setTimeout(() => gameContainer.style.transform = 'translateX(-10px)', 50);
+            setTimeout(() => gameContainer.style.transform = 'translateX(0)', 100);
+        }
+
+        function gameLoop() {
+            if (!state.gameActive) return;
+
+            const decreaseRate = state.mode === 'easy' ? 0.08 : (state.mode === 'normal' ? 0.12 : 0.2);
+            state.timeLeft -= decreaseRate;
+            
+            if (state.timeLeft <= 0) {
+                endGame();
+            } else {
+                updateUI();
+                requestAnimationFrame(gameLoop);
+            }
+        }
+
+        function endGame() {
+            state.gameActive = false;
+            document.getElementById('game-ui').classList.add('hidden');
+            document.getElementById('result-screen').classList.remove('hidden');
+            document.getElementById('final-score').innerText = state.score;
+            document.getElementById('max-combo').innerText = state.maxCombo;
+        }
+    </script>
+</body>
+</html>
